@@ -1,11 +1,11 @@
 //! Closed dispatch over fixed regional Aquarius boards.
 use crate::Model;
-use common_mattel_aquarius::{AquariusRegion, AquariusState, AyWriteRecord, IoEvent};
+use emu198x_common_mattel_aquarius::{AquariusRegion, AquariusState, AyWriteRecord, IoEvent};
 use emu198x_zilog_z80::Z80;
 /// Concrete board held by the family runtime.
 pub enum Aquarius {
-    Ntsc(machine_mattel_aquarius::Aquarius),
-    Pal(machine_mattel_aquarius_pal::Aquarius),
+    Ntsc(emu198x_machine_mattel_aquarius::Aquarius),
+    Pal(emu198x_machine_mattel_aquarius_pal::Aquarius),
 }
 macro_rules! dispatch {
     ($s:expr,$m:ident=>$body:expr) => {
@@ -23,10 +23,11 @@ impl serde::Serialize for Aquarius {
 impl Aquarius {
     pub(crate) fn new(rom: Vec<u8>, expansion_kb: usize, model: Model) -> Self {
         match model {
-            Model::Aquarius => {
-                Self::Ntsc(machine_mattel_aquarius::Aquarius::new(rom, expansion_kb))
-            }
-            Model::AquariusPal => Self::Pal(machine_mattel_aquarius_pal::Aquarius::new(
+            Model::Aquarius => Self::Ntsc(emu198x_machine_mattel_aquarius::Aquarius::new(
+                rom,
+                expansion_kb,
+            )),
+            Model::AquariusPal => Self::Pal(emu198x_machine_mattel_aquarius_pal::Aquarius::new(
                 rom,
                 expansion_kb,
             )),
@@ -34,9 +35,11 @@ impl Aquarius {
     }
     pub(crate) fn from_state(state: AquariusState, model: Model) -> Result<Self, String> {
         match model {
-            Model::Aquarius => machine_mattel_aquarius::Aquarius::from_state(state).map(Self::Ntsc),
+            Model::Aquarius => {
+                emu198x_machine_mattel_aquarius::Aquarius::from_state(state).map(Self::Ntsc)
+            }
             Model::AquariusPal => {
-                machine_mattel_aquarius_pal::Aquarius::from_state(state).map(Self::Pal)
+                emu198x_machine_mattel_aquarius_pal::Aquarius::from_state(state).map(Self::Pal)
             }
         }
     }

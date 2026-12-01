@@ -39,10 +39,10 @@ impl Model {
     }
 
     #[must_use]
-    pub const fn machine_region(self) -> common_mattel_aquarius::AquariusRegion {
+    pub const fn machine_region(self) -> emu198x_common_mattel_aquarius::AquariusRegion {
         match self {
-            Self::Aquarius => common_mattel_aquarius::AquariusRegion::Ntsc,
-            Self::AquariusPal => common_mattel_aquarius::AquariusRegion::Pal,
+            Self::Aquarius => emu198x_common_mattel_aquarius::AquariusRegion::Ntsc,
+            Self::AquariusPal => emu198x_common_mattel_aquarius::AquariusRegion::Pal,
         }
     }
 
@@ -101,7 +101,7 @@ pub fn profile_for(model: Model) -> MachineProfile {
         region: model.region(),
         release_year: 1983,
         summary: "Mattel Aquarius — Z80A + Microsoft BASIC ROM (8 KB), 4 KB internal RAM, optional 16 KB expansion, character display.".into(),
-        clock: ClockDesc::new("z80-tstate", ClockRate::from_hz(common_mattel_aquarius::CPU_CLOCK_HZ)),
+        clock: ClockDesc::new("z80-tstate", ClockRate::from_hz(emu198x_common_mattel_aquarius::CPU_CLOCK_HZ)),
         firmware: vec![
             FirmwareRequirement::new(
                 BIOS_FIRMWARE_ID,

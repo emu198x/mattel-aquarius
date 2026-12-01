@@ -1,8 +1,8 @@
 //! Logical held inputs must survive a live save, including cancelling directions.
+use emu198x_runtime_mattel_aquarius::{AquariusRuntime, Model};
 use emu198x_shell::{
     AudioCapture, HostIo, InputEvent, LatestFrameCapture, MachineCore, NullTraceSink,
 };
-use runtime_mattel_aquarius::{AquariusRuntime, Model};
 
 type NativeOutput = (u64, u32, u32, Vec<u8>, Vec<u32>);
 fn run(runtime: &mut AquariusRuntime, events: &[InputEvent]) -> NativeOutput {

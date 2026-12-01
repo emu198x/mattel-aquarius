@@ -1,6 +1,6 @@
 //! Presentation must describe the clock the selected engine actually runs.
+use emu198x_runtime_mattel_aquarius::{AquariusRuntime, Model};
 use emu198x_shell::{MachineCore, display::Display};
-use runtime_mattel_aquarius::{AquariusRuntime, Model};
 #[test]
 fn television_dot_rate_matches_native_frame_timing_and_profile_clock() {
     for model in Model::ALL {

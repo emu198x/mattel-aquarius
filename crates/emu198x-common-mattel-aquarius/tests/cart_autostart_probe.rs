@@ -22,14 +22,14 @@
 //! runs in an ordinary `--ignored` sweep instead of demanding three variables
 //! nothing else sets.
 //!
-//!   cargo test --release -p common-mattel-aquarius --test cart_autostart_probe \
+//!   cargo test --release -p emu198x-common-mattel-aquarius --test cart_autostart_probe \
 //!     -- --ignored --nocapture
 
 use std::env;
 use std::fs;
 use std::path::PathBuf;
 
-use common_mattel_aquarius::{AquariusRegion, AquariusState};
+use emu198x_common_mattel_aquarius::{AquariusRegion, AquariusState};
 use emu198x_zilog_z80::Z80Stepper;
 
 fn rom_dir() -> Option<PathBuf> {

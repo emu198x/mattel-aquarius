@@ -1,7 +1,7 @@
 //! Mattel Aquarius machine wiring.
 //!
 //! Fresh-write against the workspace pin-driven bus pattern (RULES.md
-//! rule 6). The donor at `Emu198x-Oldest/crates/machine-mattel-aquarius`
+//! rule 6). The donor at `Emu198x-Oldest/crates/emu198x-machine-mattel-aquarius`
 //! used the deprecated `emu_core::Bus` callback and could not port
 //! directly; this file uses it as a system spec — memory map, TEA1002
 //! palette, 8-row keyboard via port `$FF` with row select on the high

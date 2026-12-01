@@ -6,10 +6,10 @@
 //! the shared `MachineCore` surface, so it needs no firmware and runs on every
 //! push.
 
+use emu198x_runtime_mattel_aquarius::{AquariusRuntime, Model};
 use emu198x_shell::{
     HostIo, MachineCore, MachineTime, NullAudioSink, NullFrameSink, NullTraceSink,
 };
-use runtime_mattel_aquarius::{AquariusRuntime, Model};
 
 const MODEL: Model = Model::Aquarius;
 const WARMUP: u64 = 50_000;

@@ -19,7 +19,7 @@
 
 use std::path::PathBuf;
 
-use common_mattel_aquarius::{AquariusRegion, AquariusState};
+use emu198x_common_mattel_aquarius::{AquariusRegion, AquariusState};
 
 /// What colour attribute `$66` renders across a screen of spaces.
 const BACKGROUND: u32 = 0xFF00_00FF;

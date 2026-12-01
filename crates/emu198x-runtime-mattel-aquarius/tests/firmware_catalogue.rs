@@ -1,5 +1,5 @@
+use emu198x_runtime_mattel_aquarius::{AquariusRuntime, BIOS_FIRMWARE_ID, CHAR_FIRMWARE_ID, Model};
 use emu198x_shell::{FamilyRuntime, FirmwareImage, FirmwareSet, MachineCore};
-use runtime_mattel_aquarius::{AquariusRuntime, BIOS_FIRMWARE_ID, CHAR_FIRMWARE_ID, Model};
 
 #[test]
 fn catalogue_retains_the_existing_profile_and_adds_pal() {

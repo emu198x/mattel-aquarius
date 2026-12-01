@@ -1,6 +1,6 @@
 //! One fixed Aquarius Pal board over shared wiring.
-use common_mattel_aquarius::{AquariusBoard, AquariusCore};
-pub use common_mattel_aquarius::{AquariusRegion, FB_HEIGHT, FB_WIDTH, IoEvent};
+use emu198x_common_mattel_aquarius::{AquariusBoard, AquariusCore};
+pub use emu198x_common_mattel_aquarius::{AquariusRegion, FB_HEIGHT, FB_WIDTH, IoEvent};
 /// Fixed physical wiring.
 pub struct Board;
 impl AquariusBoard for Board {
@@ -13,7 +13,7 @@ pub type Aquarius = AquariusCore<Board>;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use common_mattel_aquarius::AquariusState;
+    use emu198x_common_mattel_aquarius::AquariusState;
     fn boot() -> Aquarius {
         Aquarius::new(
             include_bytes!("../../../test-data/synthetic-firmware/mattel-aquarius.rom").to_vec(),

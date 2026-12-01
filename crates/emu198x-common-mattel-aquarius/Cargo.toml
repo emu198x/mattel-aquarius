@@ -1,8 +1,10 @@
 [package]
-name = "common-mattel-aquarius"
+name = "emu198x-common-mattel-aquarius"
 description = "Shared Aquarius regional wiring — Z80 + memory-mapped char display"
-version.workspace = true
-publish = false
+# Published, and versioned on its own, since 2026-12-01, when its family
+# moved to its own repository
+# (knowledge/decisions/workspace-shape.md, § Amendment 2026-11-02).
+version = "0.48.8"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true

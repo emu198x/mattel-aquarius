@@ -459,8 +459,8 @@ impl MachineCore for AquariusRuntime {
     fn display(&self) -> Option<Display> {
         Display::television_for_region(
             self.profile().region,
-            common_mattel_aquarius::DOT_CLOCK_HZ as f64,
-            common_mattel_aquarius::DOT_CLOCK_HZ as f64,
+            emu198x_common_mattel_aquarius::DOT_CLOCK_HZ as f64,
+            emu198x_common_mattel_aquarius::DOT_CLOCK_HZ as f64,
         )
     }
 

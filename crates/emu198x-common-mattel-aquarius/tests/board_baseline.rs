@@ -1,5 +1,5 @@
 //! Complete original-engine state/output fixtures; no manufacturer firmware.
-use common_mattel_aquarius::{AquariusRegion, AquariusState};
+use emu198x_common_mattel_aquarius::{AquariusRegion, AquariusState};
 use emu198x_z80_cadence::Z80Machine;
 use std::path::PathBuf;
 

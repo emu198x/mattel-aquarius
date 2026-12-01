@@ -7,7 +7,7 @@
 //! an owning envelope for decode.
 
 use crate::machine::Aquarius;
-use common_mattel_aquarius::AquariusState;
+use emu198x_common_mattel_aquarius::AquariusState;
 use emu198x_shell::{MachineCore, MachineError, MachineTime};
 use serde::{Deserialize, Serialize};
 

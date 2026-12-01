@@ -1,6 +1,6 @@
 //! Optional boot evidence through both fixed owners; no ROMs are bundled.
+use emu198x_runtime_mattel_aquarius::{AquariusRuntime, Model};
 use emu198x_shell::{HostIo, MachineCore, NullAudioSink, NullFrameSink, NullTraceSink};
-use runtime_mattel_aquarius::{AquariusRuntime, Model};
 #[test]
 #[ignore = "FIXTURE: needs local Aquarius BIOS and character ROM in ~/.emu198x/roms/mattel-aquarius"]
 fn both_boards_boot_local_basic_firmware() {

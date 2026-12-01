@@ -4,10 +4,10 @@
 //! `$FF`, and confirms the runtime pushes a real waveform into the
 //! `AudioPacket` it plumbs instead of the empty buffer it used to send.
 
+use emu198x_runtime_mattel_aquarius::{AquariusRuntime, Model};
 use emu198x_shell::{
     AudioCapture, CapturedAudio, HostIo, MachineCore, MachineTime, NullFrameSink, NullTraceSink,
 };
-use runtime_mattel_aquarius::{AquariusRuntime, Model};
 
 /// 8 KB BASIC-ROM stand-in that runs the canonical beeper loop from reset:
 /// write bit 0 of port `$FF`, wait out a `DJNZ` delay, flip the bit, repeat.

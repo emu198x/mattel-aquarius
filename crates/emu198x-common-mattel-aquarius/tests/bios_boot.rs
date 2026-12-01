@@ -7,7 +7,7 @@
 //!
 //! Run with:
 //! ```text
-//! cargo test --release -p common-mattel-aquarius \
+//! cargo test --release -p emu198x-common-mattel-aquarius \
 //!     --test bios_boot -- --ignored --nocapture
 //! ```
 //!
@@ -19,7 +19,7 @@ use std::env;
 use std::fs;
 use std::path::PathBuf;
 
-use common_mattel_aquarius::{AquariusRegion, AquariusState, FB_HEIGHT, FB_WIDTH};
+use emu198x_common_mattel_aquarius::{AquariusRegion, AquariusState, FB_HEIGHT, FB_WIDTH};
 
 fn bios_path() -> Option<PathBuf> {
     if let Ok(p) = env::var("EMU198X_AQUARIUS_BIOS") {

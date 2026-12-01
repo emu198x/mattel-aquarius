@@ -1,6 +1,6 @@
-use common_mattel_aquarius::{AquariusRegion, AquariusState as Aquarius};
+use emu198x_common_mattel_aquarius::{AquariusRegion, AquariusState as Aquarius};
+use emu198x_runtime_mattel_aquarius::{AquariusRuntime, Model};
 use emu198x_shell::{HostIo, MachineCore, NullAudioSink, NullFrameSink, NullTraceSink};
-use runtime_mattel_aquarius::{AquariusRuntime, Model};
 use serde::{Deserialize, Serialize};
 #[derive(Serialize, Deserialize)]
 struct Envelope {

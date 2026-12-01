@@ -15,7 +15,7 @@
 //!
 //! Run with:
 //! ```text
-//! cargo test --release -p common-mattel-aquarius \
+//! cargo test --release -p emu198x-common-mattel-aquarius \
 //!     --test boot_beep -- --ignored --nocapture
 //! ```
 
@@ -23,7 +23,7 @@ use std::env;
 use std::fs;
 use std::path::PathBuf;
 
-use common_mattel_aquarius::{AquariusRegion, AquariusState};
+use emu198x_common_mattel_aquarius::{AquariusRegion, AquariusState};
 
 /// First match wins: the env var, then the shared local ROM directory.
 fn rom_path(var: &str, name: &str) -> Option<PathBuf> {
