@@ -203,3 +203,42 @@ fn both_runtime_profiles_continue_original_partial_fields_exactly() {
         );
     }
 }
+
+#[test]
+fn a_32k_expansion_keeps_both_ram_halves_across_a_snapshot() {
+    let bios = include_bytes!("../../../test-data/synthetic-firmware/mattel-aquarius.rom");
+    for model in Model::ALL {
+        let mut runtime = AquariusRuntime::new(model, bios.to_vec()).expect("runtime");
+        runtime.set_expansion_kb(16);
+        let machine = runtime.machine_mut().expect("16 KiB board");
+        machine.poke(0x8000, 0x33);
+        assert_eq!(machine.peek(0x8000), 0xff);
+
+        runtime.set_expansion_kb(32);
+        runtime.insert_cartridge(vec![0x6c; 16 * 1024]);
+        let machine = runtime.machine_mut().expect("32 KiB board");
+        let sentinels = [
+            (0x4000, 0x42),
+            (0x7fff, 0x77),
+            (0x8000, 0x88),
+            (0xbfff, 0xbb),
+        ];
+        for (address, value) in sentinels {
+            machine.poke(address, value);
+        }
+        machine.poke(0xc000, 0xee);
+        assert_eq!(machine.peek(0x8000), 0x88, "upper RAM on {model:?}");
+        assert_eq!(runtime.expansion_kb(), 32);
+
+        let saved = runtime.snapshot().expect("save");
+        let mut restored = AquariusRuntime::blank(model);
+        restored.restore(&saved).expect("restore");
+        let machine = restored.machine().expect("restored machine");
+        assert_eq!(restored.expansion_kb(), 32);
+        for (address, value) in sentinels {
+            assert_eq!(machine.peek(address), value, "RAM at {address:#06x}");
+        }
+        assert_eq!(machine.peek(0xc000), 0x6c);
+        assert_eq!(restored.snapshot().expect("encode restored state"), saved);
+    }
+}

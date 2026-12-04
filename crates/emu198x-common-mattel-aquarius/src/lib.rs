@@ -21,7 +21,7 @@
 //! - **ROM:** 8 KB Microsoft BASIC at `$0000-$1FFF`; separate 2 KB
 //!   character-generator ROM
 //! - **RAM:** 1 KB char + 1 KB colour + 2 KB spare at `$3000-$3FFF`
-//! - **Expansion RAM:** up to 16 KB at `$4000-$7FFF`
+//! - **Expansion RAM:** up to 32 KiB at `$4000-$BFFF`
 //! - **Cart ROM:** up to 8 KB at `$E000-$FFFF`
 //! - **Display:** 352×232 (40×25 8×8 characters plus a two-cell border), TEA1002 16-colour
 //!   palette
@@ -37,8 +37,7 @@
 //! | `$3000-$33FF` | 1 KB character RAM                        |
 //! | `$3400-$37FF` | 1 KB colour RAM                           |
 //! | `$3800-$3FFF` | 2 KB spare RAM                            |
-//! | `$4000-$7FFF` | Up to 16 KB expansion RAM                 |
-//! | `$8000-$DFFF` | Unmapped                                  |
+//! | `$4000-$BFFF` | Up to 32 KiB expansion RAM                |
 //! | `$C000-$FFFF` | Cart ROM (8 KB at $E000, or 16 KB at $C000) |
 //!
 //! # I/O map
@@ -321,11 +320,11 @@ pub struct AquariusState {
 
 impl AquariusState {
     /// Create a new Aquarius with the given 8 KB BASIC ROM, optional
-    /// expansion RAM in kilobytes (up to 16), and video region.
+    /// expansion RAM in kibibytes (up to 32), and video region.
     #[must_use]
     pub fn new(rom: Vec<u8>, expansion_kb: usize, region: AquariusRegion) -> Self {
         let expansion_ram = if expansion_kb > 0 {
-            vec![0u8; expansion_kb.min(16) * 1024]
+            vec![0u8; expansion_kb.min(32) * 1024]
         } else {
             Vec::new()
         };
@@ -522,18 +521,21 @@ impl AquariusState {
                 .get((addr - 0x4000) as usize)
                 .copied()
                 .unwrap_or(0xFF),
-            // Cartridge sits at the top of memory, sized by the image: an 8 KB
-            // cart at $E000-$FFFF, a 16 KB game cart at $C000-$FFFF. Everything
-            // below it in $8000-$BFFF reads as open bus.
-            0x8000..=0xFFFF => {
-                let base = 0x1_0000usize.saturating_sub(self.cart_rom.len());
-                let idx = addr as usize;
-                if !self.cart_rom.is_empty() && idx >= base {
-                    self.cart_rom[idx - base]
-                } else {
-                    0xFF
-                }
-            }
+            // A 32 KiB expansion reaches $BFFF. The cartridge sits at the
+            // top of memory: an 8 KiB cart at $E000, or a 16 KiB cart at $C000.
+            0x8000..=0xFFFF => self
+                .expansion_ram
+                .get(usize::from(addr) - 0x4000)
+                .copied()
+                .unwrap_or_else(|| {
+                    let base = 0x1_0000usize.saturating_sub(self.cart_rom.len());
+                    let idx = usize::from(addr);
+                    if !self.cart_rom.is_empty() && idx >= base {
+                        self.cart_rom[idx - base]
+                    } else {
+                        0xFF
+                    }
+                }),
         };
         self.descramble(addr, raw)
     }
@@ -544,7 +546,7 @@ impl AquariusState {
             0x3000..=0x33FF => self.char_ram[(addr & 0x03FF) as usize] = value,
             0x3400..=0x37FF => self.colour_ram[(addr & 0x03FF) as usize] = value,
             0x3800..=0x3FFF => self.spare_ram[(addr & 0x07FF) as usize] = value,
-            0x4000..=0x7FFF => {
+            0x4000..=0xBFFF => {
                 let idx = (addr - 0x4000) as usize;
                 if let Some(slot) = self.expansion_ram.get_mut(idx) {
                     *slot = value;
