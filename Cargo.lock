@@ -196,7 +196,7 @@ checksum = "edd0f118536f44f5ccd48bcb8b111bdc3de888b58c74639dfb034a357d0f206d"
 
 [[package]]
 name = "emu198x-common-mattel-aquarius"
-version = "0.48.8"
+version = "0.48.9"
 dependencies = [
  "emu198x-gi-ay-3-8910",
  "emu198x-z80-cadence",
@@ -217,7 +217,7 @@ dependencies = [
 
 [[package]]
 name = "emu198x-machine-mattel-aquarius"
-version = "0.48.8"
+version = "0.48.9"
 dependencies = [
  "emu198x-common-mattel-aquarius",
  "postcard",
@@ -225,7 +225,7 @@ dependencies = [
 
 [[package]]
 name = "emu198x-machine-mattel-aquarius-pal"
-version = "0.48.8"
+version = "0.48.9"
 dependencies = [
  "emu198x-common-mattel-aquarius",
  "postcard",
@@ -233,7 +233,7 @@ dependencies = [
 
 [[package]]
 name = "emu198x-runtime-mattel-aquarius"
-version = "0.48.8"
+version = "0.48.9"
 dependencies = [
  "emu198x-common-mattel-aquarius",
  "emu198x-machine-mattel-aquarius",
