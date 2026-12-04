@@ -170,9 +170,9 @@ impl AquariusRuntime {
         Ok(())
     }
 
-    /// Set RAM expansion (0..=16 KB).
+    /// Set RAM expansion (0..=32 KiB).
     pub fn set_expansion_kb(&mut self, kb: usize) {
-        self.expansion_kb = kb.min(16);
+        self.expansion_kb = kb.min(32);
         self.rebuild_machine();
     }
 
