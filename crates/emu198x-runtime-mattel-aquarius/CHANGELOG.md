@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.48.9](https://github.com/emu198x/mattel-aquarius/compare/emu198x-runtime-mattel-aquarius-v0.48.8...emu198x-runtime-mattel-aquarius-v0.48.9) - 2026-12-04
+
+### Fixed
+
+- *(aquarius)* decode the full 32 KiB RAM expansion
+
 ### Changed
 
 - First release under the `emu198x-runtime-mattel-aquarius` name. Until now the crate was
