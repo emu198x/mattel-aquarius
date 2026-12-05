@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.48.10](https://github.com/emu198x/mattel-aquarius/compare/emu198x-common-mattel-aquarius-v0.48.9...emu198x-common-mattel-aquarius-v0.48.10) - 2026-12-05
+
+### Fixed
+
+- *(aquarius)* apply the port FD memory bank swap
+
 ## [0.48.9](https://github.com/emu198x/mattel-aquarius/compare/emu198x-common-mattel-aquarius-v0.48.8...emu198x-common-mattel-aquarius-v0.48.9) - 2026-12-04
 
 ### Fixed
