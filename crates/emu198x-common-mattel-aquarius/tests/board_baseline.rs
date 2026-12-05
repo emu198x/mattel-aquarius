@@ -23,6 +23,15 @@ fn specimen(region: AquariusRegion) -> AquariusState {
     m.take_audio_buffer();
     m
 }
+fn original_state(m: &AquariusState) -> Vec<u8> {
+    let mut state = postcard::to_allocvec(m).expect("state");
+    assert_eq!(
+        state.pop(),
+        Some(0),
+        "the mapper stays in its power-on state"
+    );
+    state
+}
 fn output(m: &mut AquariusState) -> Vec<u8> {
     let mut frames = Vec::new();
     for _ in 0..3 {
@@ -41,7 +50,7 @@ fn output(m: &mut AquariusState) -> Vec<u8> {
             audio,
         ));
     }
-    postcard::to_allocvec(&(frames, postcard::to_allocvec(m).expect("state"))).expect("output")
+    postcard::to_allocvec(&(frames, original_state(m))).expect("output")
 }
 #[test]
 fn original_boards_keep_complete_state_and_continued_output() {
@@ -49,7 +58,7 @@ fn original_boards_keep_complete_state_and_continued_output() {
         .join("../../test-data/mattel-aquarius/board-split-v4");
     for (name, region) in [("ntsc", AquariusRegion::Ntsc), ("pal", AquariusRegion::Pal)] {
         let mut m = specimen(region);
-        let state = postcard::to_allocvec(&m).expect("state");
+        let state = original_state(&m);
         let out = output(&mut m);
         if let Some(dir) = std::env::var_os("EMU198X_AQUARIUS_CAPTURE") {
             let dir = PathBuf::from(dir);
@@ -71,8 +80,10 @@ fn original_boards_keep_complete_state_and_continued_output() {
         assert_eq!(state, saved, "{name} complete original state");
         let expected = std::fs::read(root.join(format!("{name}.output"))).expect("frozen output");
         assert!(out == expected, "{name} original pixels/clocks/audio/state");
+        let mut saved_with_mapper = saved;
+        saved_with_mapper.push(0);
         let mut restored: AquariusState =
-            postcard::from_bytes(&saved).expect("original state decodes");
+            postcard::from_bytes(&saved_with_mapper).expect("original state decodes");
         restored.cpu_mut().rehydrate_walker_sequence();
         assert_eq!(
             output(&mut restored),

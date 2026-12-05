@@ -143,7 +143,7 @@ fn complete_original_v4_saves_reject_before_decoding_without_mutation() {
                 .expect_err("v4 omits logical input history");
             assert!(
                 matches!(error, emu198x_shell::MachineError::InvalidSnapshot { ref reason }
-                if reason == "unsupported snapshot version 4; expected 5"),
+                if reason == "unsupported snapshot version 4; expected 5 or 6"),
                 "{error}"
             );
             assert_eq!(target.snapshot().expect("atomic rejection"), before);

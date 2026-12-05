@@ -10,43 +10,28 @@ struct Envelope {
     machine: Option<Aquarius>,
     controller_cache: [[bool; 5]; 2],
 }
-#[derive(Serialize, Deserialize)]
-struct LegacyEnvelope {
-    version: u16,
-    time: u64,
-    model_id: String,
-    machine: Option<Aquarius>,
-}
-
-// Test construction from retained hardware only, with explicitly no logical host
-// buttons. This is not a production v4 reader: that version remains rejected.
+// The retained v4 fixture ends with the machine. Append the v5 host
+// controller cache to exercise the v5 reader with that hardware state.
 fn fixture_hardware_in_v5(original: &[u8]) -> Vec<u8> {
-    let old: LegacyEnvelope = postcard::from_bytes(original).expect("original v4 fixture");
-    assert_eq!(old.version, 4);
-    postcard::to_allocvec(&Envelope {
-        version: 5,
-        time: old.time,
-        model_id: old.model_id,
-        machine: old.machine,
-        controller_cache: [[false; 5]; 2],
-    })
-    .expect("explicit current test envelope")
+    let mut legacy = original.to_vec();
+    assert_eq!(legacy[0], 4);
+    legacy[0] = 5;
+    legacy.extend([0; 10]);
+    legacy
 }
 
 fn original_metadata_of_current(bytes: &[u8]) -> Vec<u8> {
-    let current: Envelope = postcard::from_bytes(bytes).expect("current v5 envelope");
-    assert_eq!(current.version, 5);
+    let mut original = bytes.to_vec();
+    assert_eq!(original[0], 6);
+    original[0] = 4;
+    let legacy_len = original.len() - 11;
     assert_eq!(
-        current.controller_cache, [[false; 5]; 2],
-        "this fixture sets hardware directly, with no host button events"
+        original[legacy_len..],
+        [0; 11],
+        "the power-on mapper and logical host buttons are clear"
     );
-    postcard::to_allocvec(&LegacyEnvelope {
-        version: 4,
-        time: current.time,
-        model_id: current.model_id,
-        machine: current.machine,
-    })
-    .expect("only envelope version/cache are normalized")
+    original.truncate(legacy_len);
+    original
 }
 
 #[test]
@@ -58,7 +43,7 @@ fn foreign_hardware_under_matching_header_is_rejected_atomically() {
         let mut runtime = AquariusRuntime::new(model, vec![0; 8192]).expect("runtime");
         let before = runtime.snapshot().expect("before");
         let bytes = postcard::to_allocvec(&Envelope {
-            version: 5,
+            version: 6,
             time: 123,
             model_id: model.model_id().to_owned(),
             machine: Some(Aquarius::new(vec![0; 8192], 0, foreign)),
@@ -70,7 +55,7 @@ fn foreign_hardware_under_matching_header_is_rejected_atomically() {
             Model::AquariusPal => AquariusRegion::Pal,
         };
         let control = postcard::to_allocvec(&Envelope {
-            version: 5,
+            version: 6,
             time: 123,
             model_id: model.model_id().to_owned(),
             machine: Some(Aquarius::new(vec![0; 8192], 0, expected_region)),
@@ -88,7 +73,7 @@ fn foreign_hardware_under_matching_header_is_rejected_atomically() {
     }
 }
 #[test]
-fn original_ntsc_hardware_bytes_are_unchanged_in_the_v5_envelope() {
+fn original_ntsc_hardware_bytes_are_unchanged_in_the_v6_envelope() {
     let rom = include_bytes!("../../../test-data/synthetic-firmware/mattel-aquarius.rom").to_vec();
     let mut runtime = AquariusRuntime::new(Model::Aquarius, rom).expect("runtime");
     runtime.set_char_rom(vec![0xff; 2048]).expect("characters");
@@ -111,7 +96,7 @@ fn original_ntsc_hardware_bytes_are_unchanged_in_the_v5_envelope() {
         include_bytes!("../../../test-data/mattel-aquarius/board-split-v4/ntsc-runtime.state");
     assert_eq!(original_metadata_of_current(&saved).as_slice(), original);
     let mut restored = AquariusRuntime::blank(Model::Aquarius);
-    restored.restore(&saved).expect("current v5 snapshot");
+    restored.restore(&saved).expect("current v6 snapshot");
     assert_eq!(restored.snapshot().expect("roundtrip"), saved);
 }
 
@@ -147,22 +132,22 @@ fn both_runtime_profiles_continue_original_partial_fields_exactly() {
     for (name, model) in [("ntsc", Model::Aquarius), ("pal", Model::AquariusPal)] {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../test-data/mattel-aquarius/board-split-v4");
-        let raw: Aquarius = postcard::from_bytes(
-            &std::fs::read(root.join(format!("{name}.state"))).expect("fixture"),
-        )
-        .expect("raw state");
+        let mut saved = std::fs::read(root.join(format!("{name}.state"))).expect("fixture");
+        saved.push(0);
+        let raw: Aquarius = postcard::from_bytes(&saved).expect("raw state");
         let time = raw.cpu_tstates();
         let bytes = postcard::to_allocvec(&Envelope {
-            version: 5,
+            version: 6,
             time,
             model_id: model.model_id().to_owned(),
             machine: Some(raw),
             controller_cache: [[false; 5]; 2],
         })
-        .expect("v5 test envelope");
+        .expect("v6 test envelope");
         let expected = std::fs::read(root.join(format!("{name}.output"))).expect("output");
-        let (frames, final_state): (Frames, Vec<u8>) =
+        let (frames, mut final_state): (Frames, Vec<u8>) =
             postcard::from_bytes(&expected).expect("expected output");
+        final_state.push(0);
         let mut runtime = AquariusRuntime::blank(model);
         runtime.restore(&bytes).expect("checked restore");
         assert_eq!(runtime.snapshot().expect("unchanged envelope"), bytes);
