@@ -6,6 +6,7 @@
 //! Mirrors the Game Boy / Jupiter Ace shape: a borrowing envelope for encode,
 //! an owning envelope for decode.
 
+use crate::input::ControllerCache;
 use crate::machine::Aquarius;
 use emu198x_common_mattel_aquarius::AquariusState;
 use emu198x_shell::{MachineCore, MachineError, MachineTime};
@@ -20,30 +21,36 @@ use crate::runtime::AquariusRuntime;
 /// Version 5 preserves the logical held inputs of both hand controllers.
 /// Opposing directions share an electrical code with no held direction, so
 /// version 4 cannot recover the next-event behaviour and is rejected.
-const SNAPSHOT_VERSION: u16 = 5;
+/// Version 6 appends the $FD mapper latch to the machine payload.
+const SNAPSHOT_VERSION: u16 = 6;
+const LEGACY_VERSION: u16 = 5;
+
+// In v5 the controller cache is the last field: two controllers with five
+// Postcard booleans each. Keep the wire size explicit for the v5 reader.
+const V5_CONTROLLER_BYTES: usize = 10;
 
 /// Borrowing envelope used during encode — avoids cloning the live machine.
 #[derive(Serialize)]
-struct AquariusRuntimeSnapshotRefV5<'a> {
+struct AquariusRuntimeSnapshotRef<'a> {
     version: u16,
     time: u64,
     model_id: &'a str,
     machine: Option<&'a Aquarius>,
-    controller_cache: crate::input::ControllerCache,
+    controller_cache: ControllerCache,
 }
 
 /// Owning envelope used during decode.
 #[derive(Deserialize)]
-struct AquariusRuntimeSnapshotV5 {
+struct AquariusRuntimeSnapshot {
     version: u16,
     time: u64,
     model_id: String,
     machine: Option<AquariusState>,
-    controller_cache: crate::input::ControllerCache,
+    controller_cache: ControllerCache,
 }
 
 pub(crate) fn encode(runtime: &AquariusRuntime) -> Result<Vec<u8>, MachineError> {
-    let snapshot = AquariusRuntimeSnapshotRefV5 {
+    let snapshot = AquariusRuntimeSnapshotRef {
         version: SNAPSHOT_VERSION,
         time: runtime.time().get(),
         model_id: runtime.model().model_id(),
@@ -56,21 +63,19 @@ pub(crate) fn encode(runtime: &AquariusRuntime) -> Result<Vec<u8>, MachineError>
 }
 
 pub(crate) fn decode(runtime: &mut AquariusRuntime, bytes: &[u8]) -> Result<(), MachineError> {
-    let (version, _) = postcard::take_from_bytes::<u16>(bytes).map_err(|reason| {
-        MachineError::InvalidSnapshot {
-            reason: format!("decode failed: {reason}"),
+    let (version, _) = postcard::take_from_bytes::<u16>(bytes).map_err(decode_error)?;
+    let snapshot: AquariusRuntimeSnapshot = match version {
+        SNAPSHOT_VERSION => postcard::from_bytes(bytes).map_err(decode_error)?,
+        LEGACY_VERSION => decode_v5(bytes)?,
+        _ => {
+            return Err(MachineError::InvalidSnapshot {
+                reason: format!(
+                    "unsupported snapshot version {version}; expected {LEGACY_VERSION} or {SNAPSHOT_VERSION}"
+                ),
+            });
         }
-    })?;
-    if version != SNAPSHOT_VERSION {
-        return Err(MachineError::InvalidSnapshot {
-            reason: format!("unsupported snapshot version {version}; expected {SNAPSHOT_VERSION}"),
-        });
-    }
-    let snapshot: AquariusRuntimeSnapshotV5 =
-        postcard::from_bytes(bytes).map_err(|reason| MachineError::InvalidSnapshot {
-            reason: format!("decode failed: {reason}"),
-        })?;
-    debug_assert_eq!(snapshot.version, SNAPSHOT_VERSION);
+    };
+    debug_assert_eq!(snapshot.version, version);
     if snapshot.model_id != runtime.model().model_id() {
         return Err(MachineError::InvalidSnapshot {
             reason: format!(
@@ -92,6 +97,34 @@ pub(crate) fn decode(runtime: &mut AquariusRuntime, bytes: &[u8]) -> Result<(), 
     runtime.set_machine(machine);
     runtime.set_controller_state(snapshot.controller_cache);
     Ok(())
+}
+
+fn decode_error(reason: postcard::Error) -> MachineError {
+    MachineError::InvalidSnapshot {
+        reason: format!("decode failed: {reason}"),
+    }
+}
+
+fn decode_v5(bytes: &[u8]) -> Result<AquariusRuntimeSnapshot, MachineError> {
+    // Read the Option tag as a bool. A v5 blank snapshot has no machine payload
+    // and so still matches the current envelope.
+    let ((_, _, _, has_machine), payload) =
+        postcard::take_from_bytes::<(u16, u64, &str, bool)>(bytes).map_err(decode_error)?;
+    if !has_machine {
+        return postcard::from_bytes(bytes).map_err(decode_error);
+    }
+
+    let cache_start = bytes.len() - payload.len()
+        + payload
+            .len()
+            .checked_sub(V5_CONTROLLER_BYTES)
+            .ok_or_else(|| decode_error(postcard::Error::DeserializeUnexpectedEnd))?;
+    let (machine, cache) = bytes.split_at(cache_start);
+    let mut migrated = Vec::with_capacity(bytes.len() + 1);
+    migrated.extend_from_slice(machine);
+    migrated.push(0); // Power-on mapper value (Postcard false).
+    migrated.extend_from_slice(cache);
+    postcard::from_bytes(&migrated).map_err(decode_error)
 }
 
 #[cfg(test)]

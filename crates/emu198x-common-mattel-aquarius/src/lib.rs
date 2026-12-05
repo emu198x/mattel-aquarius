@@ -316,6 +316,8 @@ pub struct AquariusState {
     /// part of the snapshot.
     #[serde(skip)]
     ay_watch: Option<AyWriteWatch>,
+    // Keep last in the Postcard representation for v5 snapshot migration.
+    banks_swapped: bool,
 }
 
 impl AquariusState {
@@ -357,6 +359,7 @@ impl AquariusState {
             psg: Ay3_8910::new(AY_CLOCK_HZ, AY_SAMPLE_RATE, ay_samples_per_frame),
             ctrl_input: [0xFF; 2],
             ay_watch: None,
+            banks_swapped: false,
         }
     }
 
@@ -509,7 +512,19 @@ impl AquariusState {
         }
     }
 
+    // Bit 0 of $FD exchanges the outer 16 KiB blocks. Decode the
+    // physical address before applying the external bus scrambler.
+    // Mattel Aquarius reference, §2, "The memory mapper".
+    fn physical_address(&self, addr: u16) -> u16 {
+        if self.banks_swapped && !(0x4000..0xc000).contains(&addr) {
+            addr ^ 0xc000
+        } else {
+            addr
+        }
+    }
+
     fn mem_read(&self, addr: u16) -> u8 {
+        let addr = self.physical_address(addr);
         let raw = match addr {
             0x0000..=0x1FFF => self.rom.get(addr as usize).copied().unwrap_or(0xFF),
             0x2000..=0x2FFF => 0xFF,
@@ -541,6 +556,7 @@ impl AquariusState {
     }
 
     fn mem_write(&mut self, addr: u16, value: u8) {
+        let addr = self.physical_address(addr);
         let value = self.descramble(addr, value);
         match addr {
             0x3000..=0x33FF => self.char_ram[(addr & 0x03FF) as usize] = value,
@@ -616,6 +632,7 @@ impl AquariusState {
             // both: the level the tape sees is the level the speaker hears.
             // Only the speaker side is modelled; cassette output is a stub.
             0xFC => self.speaker_bit = value & 0x01 != 0,
+            0xFD => self.banks_swapped = value & 1 != 0,
             0xFE => {} // Printer data stub.
             0xFF => self.scrambler = value,
             _ => {}
@@ -938,6 +955,33 @@ mod tests {
         sys.mem_write(0x3400, 0xF0);
         assert_eq!(sys.mem_read(0x3000), b'A');
         assert_eq!(sys.mem_read(0x3400), 0xF0);
+    }
+
+    #[test]
+    fn fd_swaps_only_the_outer_banks_including_their_bus_wiring() {
+        for region in [AquariusRegion::Ntsc, AquariusRegion::Pal] {
+            let mut machine = AquariusState::new(vec![0x12; 8192], 32, region);
+            machine.insert_cart(vec![0x56; 16 * 1024]);
+            machine.io_write(0xff, 0x0f);
+            machine.mem_write(0x3456, 0x34);
+            machine.mem_write(0x4000, 0x40);
+            machine.mem_write(0xbfff, 0xbf);
+            assert_eq!(machine.mem_read(0x0000), 0x12);
+            assert_eq!(machine.mem_read(0xc000), 0x59);
+
+            machine.io_write(0x12fd, 0x81);
+            assert_eq!(machine.mem_read(0x0000), 0x59);
+            assert_eq!(machine.mem_read(0xc000), 0x12);
+            assert_eq!(machine.mem_read(0xf456), 0x34);
+            assert_eq!(machine.mem_read(0x4000), 0x40);
+            assert_eq!(machine.mem_read(0xbfff), 0xbf);
+            machine.mem_write(0xf456, 0xa7);
+
+            machine.io_write(0xfd, 0x80);
+            assert_eq!(machine.mem_read(0x0000), 0x12);
+            assert_eq!(machine.mem_read(0xc000), 0x59);
+            assert_eq!(machine.mem_read(0x3456), 0xa7);
+        }
     }
 
     #[test]

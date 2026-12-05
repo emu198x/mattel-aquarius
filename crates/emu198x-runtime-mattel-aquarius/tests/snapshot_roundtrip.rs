@@ -65,3 +65,36 @@ fn snapshot_round_trip_preserves_live_state() {
         "a restored machine must evolve identically to the original",
     );
 }
+
+#[test]
+fn v6_restores_a_swapped_mapper_and_power_reset_clears_it() {
+    use emu198x_shell::ResetKind;
+    for model in Model::ALL {
+        let mut bios = vec![0; 8192];
+        bios[..3].copy_from_slice(&[0xc3, 0x00, 0x40]); // JP $4000
+        let mut runtime = AquariusRuntime::new(model, bios).expect("firmware");
+        runtime.set_expansion_kb(32);
+        runtime.insert_cartridge(vec![0x56; 16 * 1024]);
+        let machine = runtime.machine_mut().expect("machine");
+        machine.poke(0x3456, 0x34);
+        // LD A,1; OUT ($FD),A; HALT. Code runs from the unswapped middle banks.
+        for (address, byte) in (0x4000..).zip([0x3e, 1, 0xd3, 0xfd, 0x76]) {
+            machine.poke(address, byte);
+        }
+        run_to(&mut runtime, WARMUP);
+        assert_eq!(runtime.machine().expect("live board").peek(0), 0x56);
+        let bytes = runtime.snapshot().expect("v6 state");
+        let mut restored = AquariusRuntime::blank(model);
+        restored.restore(&bytes).expect("restore v6 state");
+        let machine = restored.machine().expect("restored board");
+        assert_eq!(machine.peek(0), 0x56);
+        assert_eq!(machine.peek(0xc000), 0xc3);
+        assert_eq!(machine.peek(0xf456), 0x34);
+        assert!(restored.snapshot().expect("re-encode") == bytes);
+
+        restored.reset(ResetKind::Hard);
+        let machine = restored.machine().expect("power-on board");
+        assert_eq!(machine.peek(0), 0xc3);
+        assert_eq!(machine.peek(0xc000), 0x56);
+    }
+}
