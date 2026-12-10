@@ -7,8 +7,8 @@
 //! every synthetic test still passed.
 //!
 //! Sound and cassette share one physical pin on `$FC`, per Commodore-era
-//! Aquarius documentation distilled in
-//! `reference/by-system/mattel-aquarius/mattel-aquarius-reference.md` §2-3:
+//! Aquarius documentation relayed by the Mattel Aquarius technical pages
+//! (vdsteenoven.com, community; <https://www.vdsteenoven.com/aquarius/>):
 //! "Sound and cassette port use a common pin ... Sound port is a simple one
 //! bit I/O and therefore it must be toggled at a specific rate under software
 //! control."
