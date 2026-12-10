@@ -22,5 +22,5 @@ a save and restore, and cartridge ROM still starts at `$C000`.
 The workspace passed 58 tests, with five existing ignored tests.
 Workspace formatting and Clippy passed.
 
-[198x Aquarius memory reference](https://github.com/stevehill1981/198x/blob/main/reference/by-system/mattel-aquarius/mattel-aquarius-reference.md#1-memory-map)
+[Mattel Aquarius technical pages, memory allocation (vdsteenoven.com, community)](https://www.vdsteenoven.com/aquarius/)
 [32 KiB add-on wiring](https://www.vdsteenoven.com/aquarius/16kplus.html)
