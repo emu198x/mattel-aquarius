@@ -188,8 +188,10 @@ pub const CPU_CLOCK_HZ: u64 = DOT_CLOCK_HZ / 2;
 const AUDIO_SAMPLE_RATE: u64 = 48_000;
 /// Dot clocks per scanline (MAME `set_raw` htotal = 458).
 const DOTS_PER_LINE: u64 = 458;
-/// Scanlines per frame by region (MAME `set_raw` vtotal): NTSC 262
-/// (~59.7 Hz), PAL 313 (~49.9 Hz).
+/// Scanlines per frame by region: NTSC 262 (~59.7 Hz), PAL 313
+/// (~49.9 Hz). MAME's `set_raw` vtotal is 262 and 312; the PAL count here
+/// is one line more than MAME's, and which is right is unsettled
+/// (<https://github.com/emu198x/emu198x/issues/2666>).
 const NTSC_LINES_PER_FRAME: u64 = 262;
 const PAL_LINES_PER_FRAME: u64 = 313;
 /// Z80 T-states per frame = dot clocks per frame ÷ 2.
