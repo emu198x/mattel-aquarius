@@ -5,7 +5,7 @@
 //! used the deprecated `emu_core::Bus` callback and could not port
 //! directly; this file uses it as a system spec — memory map, TEA1002
 //! palette, 8-row keyboard via port `$FF` with row select on the high
-//! address byte, NMI on VBlank — but the wiring is written against
+//! address byte — but the wiring is written against
 //! [`emu198x_zilog_z80::Z80`]'s public pin fields and `bus_request()` collapse.
 //!
 //! # The Mattel Aquarius
@@ -189,7 +189,7 @@ const AUDIO_SAMPLE_RATE: u64 = 48_000;
 /// Dot clocks per scanline (MAME `set_raw` htotal = 458).
 const DOTS_PER_LINE: u64 = 458;
 /// Scanlines per frame by region (MAME `set_raw` vtotal): NTSC 262
-/// (~59.7 Hz), PAL 312 (~50.1 Hz).
+/// (~59.7 Hz), PAL 313 (~49.9 Hz).
 const NTSC_LINES_PER_FRAME: u64 = 262;
 const PAL_LINES_PER_FRAME: u64 = 313;
 /// Z80 T-states per frame = dot clocks per frame ÷ 2.
@@ -204,7 +204,7 @@ pub enum AquariusRegion {
     /// NTSC, 262 lines, ~59.7 Hz — the Mattel US machine.
     #[default]
     Ntsc,
-    /// PAL, 313 lines, ~50.1 Hz — the European Radofin machine.
+    /// PAL, 313 lines, ~49.9 Hz — the European Radofin machine.
     Pal,
 }
 
@@ -504,8 +504,8 @@ impl AquariusState {
                 self.io_write(self.cpu.addr, self.cpu.data);
             }
             Some(BusOp::IntAck) => {
-                // Aquarius BASIC sets IM 1; INT line is not externally
-                // wired — only NMI on VBlank.
+                // Aquarius BASIC sets IM 1; no interrupt source is wired
+                // here (see `run_frame`).
                 self.cpu.data_in = 0xFF;
             }
             None => {}
@@ -920,7 +920,7 @@ mod tests {
     #[test]
     fn frame_returns_expected_tstates() {
         // NTSC: 458 dots × 262 lines ÷ 2 = 59 998 T-states (~59.7 Hz at the
-        // 3.579545 MHz CPU). PAL: 458 × 313 ÷ 2 = 71 677 (~50.1 Hz).
+        // 3.579545 MHz CPU). PAL: 458 × 313 ÷ 2 = 71 677 (~49.9 Hz).
         let mut ntsc = AquariusState::new(trap_rom(), 0, AquariusRegion::Ntsc);
         assert_eq!(ntsc.run_frame(), NTSC_TSTATES_PER_FRAME);
         assert_eq!(ntsc.frame_count(), 1);
