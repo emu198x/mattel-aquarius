@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.49.0](https://github.com/emu198x/mattel-aquarius/compare/emu198x-runtime-mattel-aquarius-v0.48.10...emu198x-runtime-mattel-aquarius-v0.49.0) - 2026-12-22
+
+### Added
+
+- [**breaking**] recognise ROMs by checksum and move to shell 0.45
+
 ## [0.48.10](https://github.com/emu198x/mattel-aquarius/compare/emu198x-runtime-mattel-aquarius-v0.48.9...emu198x-runtime-mattel-aquarius-v0.48.10) - 2026-12-05
 
 ### Fixed
