@@ -39,6 +39,9 @@ two-cell border.
 The crates ship no firmware. The BASIC ROM and the character ROM come from the
 caller.
 
+The runtime recognises the ROMs in MAME's `aquarius` set by checksum, so it
+finds them in the ROM directory as zips or loose files under any name.
+
 The NTSC board is the US Mattel machine and the PAL board is the European
 Radofin one. They differ in frame timing and video region, and the source goes
 no further than that. It does not distinguish later revisions of either board,
