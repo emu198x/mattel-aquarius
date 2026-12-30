@@ -382,19 +382,13 @@ impl AquariusState {
     /// Complete the current fixed raster, anchored to the master clock.
     pub fn run_native_frame(&mut self) -> (u64, bool) {
         let start = self.cpu_tstates;
-        loop {
-            self.tick_tstate();
-            if self.cpu_tstates.is_multiple_of(self.tstates_per_frame) {
-                break;
-            }
-        }
+        self.run_tstates(self.tstates_per_frame - self.cpu_tstates % self.tstates_per_frame);
         self.render_display();
         self.frame_count += 1;
         (self.cpu_tstates - start, true)
     }
 
     pub fn run_frame(&mut self) -> u64 {
-        let target = self.cpu_tstates + self.tstates_per_frame;
         // The base Aquarius wires no periodic CPU interrupt. Per MAME
         // `aquarius.cpp`, IRQ0 and NMI are driven only by the expansion port
         // (a disk interface, etc.) — video/VBlank asserts neither. An earlier
@@ -402,9 +396,7 @@ impl AquariusState {
         // BIOS cart-detect loop ($0062-$006A) overlaps the Z80 NMI vector
         // ($0066), so a stray NMI mid-detect corrupted it and inserted carts
         // fell through to BASIC instead of auto-starting.
-        while self.cpu_tstates < target {
-            self.tick_tstate();
-        }
+        self.run_tstates(self.tstates_per_frame);
 
         self.render_display();
         self.frame_count += 1;
@@ -423,6 +415,42 @@ impl AquariusState {
     /// CPU, as the hand-rolled loop always had them.
     fn tick_tstate(&mut self) {
         self.advance_tstates(1);
+    }
+
+    /// Advance `tstates` T-states, as that many calls to
+    /// [`tick_tstate`](Self::tick_tstate) would.
+    ///
+    /// Nothing on this board interrupts the CPU or makes it wait, so it can
+    /// run from one bus access to the next. The speaker catches up before a
+    /// port write, the only thing that could change what it samples.
+    fn run_tstates(&mut self, tstates: u64) {
+        let mut sampled = 0;
+        let mut half_cycles = 0;
+        while half_cycles < 2 * tstates {
+            let left = u32::try_from(2 * tstates - half_cycles).unwrap_or(u32::MAX);
+            let (ran, request) = self.cpu.run_to_bus(left);
+            half_cycles += u64::from(ran);
+            if request == Some(BusOp::IoWrite) {
+                // The T-states that were over when the write began.
+                let over = (half_cycles - 1) / 2;
+                self.run_audio(over - sampled);
+                sampled = over;
+            }
+            self.serve(request);
+        }
+        self.run_audio(tstates - sampled);
+        self.cpu_tstates += tstates;
+        self.cadence_hc += 2 * tstates;
+    }
+
+    /// Sample the speaker for `tstates` T-states in which it does not move.
+    fn run_audio(&mut self, tstates: u64) {
+        let accum = self.audio_accum + tstates * AUDIO_SAMPLE_RATE;
+        let samples = accum / CPU_CLOCK_HZ;
+        self.audio_accum = accum % CPU_CLOCK_HZ;
+        let level = if self.speaker_bit { 0.5 } else { -0.5 };
+        self.audio_buffer
+            .extend(core::iter::repeat_n(level, samples as usize));
     }
 
     /// Sample the 1-bit speaker (port `$FC` bit 0) into the audio buffer,
@@ -473,7 +501,13 @@ impl AquariusState {
     }
 
     fn handle_bus(&mut self) {
-        match self.cpu.bus_request() {
+        let request = self.cpu.bus_request();
+        self.serve(request);
+    }
+
+    /// Answer a request the CPU has just put on the bus.
+    fn serve(&mut self, request: Option<BusOp>) {
+        match request {
             Some(BusOp::MemRead) => {
                 self.cpu.data_in = self.mem_read(self.cpu.addr);
             }
@@ -902,6 +936,81 @@ mod tests {
             s1, s3,
             "restore should reproduce the snapshot state exactly"
         );
+    }
+
+    /// Random use of memory, both sound outputs, the keyboard, the
+    /// controllers, the bank swap and the software lock.
+    fn random_program(random: &mut impl FnMut(u64) -> u64) -> Vec<u8> {
+        let mut code = vec![0x31, 0xFF, 0x3F]; // LD SP,$3FFF
+        while code.len() < 0x1E00 {
+            let value = random(256) as u8;
+            match random(8) {
+                0 | 1 => {
+                    let port = [0xFC, 0xFC, 0xFC, 0xF6, 0xF7, 0xFD, 0xFE, 0xFF][random(8) as usize];
+                    // An odd byte to $FD would swap the program away.
+                    let value = if port == 0xFD { value & !1 } else { value };
+                    code.extend([0x3E, value, 0xD3, port]); // LD A,n : OUT (n),A
+                }
+                2 => code.extend([0xDB, [0xFF, 0xF6, 0xFE][random(3) as usize]]), // IN A,(n)
+                3 | 4 => {
+                    let addr = [0x3000, 0x3400, 0x3800, 0x4000][random(4) as usize];
+                    let addr = (addr + random(0x3C0) as u16).to_le_bytes();
+                    // LD (nn),A or LD HL,nn : INC (HL)
+                    if value & 1 == 0 {
+                        code.extend([0x32, addr[0], addr[1]]);
+                    } else {
+                        code.extend([0x21, addr[0], addr[1], 0x34]);
+                    }
+                }
+                5 => code.extend([0xC5, 0xD1, 0x19, 0xCB, value]), // stack and arithmetic
+                _ => code.extend([0x06, value, 0x10, 0xFE]),       // LD B,n : DJNZ $
+            }
+        }
+        code.extend([0xC3, 0x03, 0x00]); // JP $0003
+        code.resize(0x2000, 0);
+        code
+    }
+
+    #[test]
+    fn running_to_the_bus_matches_ticking() {
+        let mut moves = 0;
+        for seed in 1..=24_u64 {
+            let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            let mut random = move |limit: u64| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                (state >> 20) % limit
+            };
+            let rom = random_program(&mut random);
+            let region = [AquariusRegion::Ntsc, AquariusRegion::Pal][(seed % 2) as usize];
+            let make = || AquariusState::new(rom.clone(), (seed % 3) as usize * 16, region);
+            let (mut run, mut ticked) = (make(), make());
+            for frame in 0..30 {
+                let (row, col, down) = (random(8) as usize, random(6) as u8, random(2) == 0);
+                let tstates = 1 + random(90_000);
+                for sys in [&mut run, &mut ticked] {
+                    sys.set_key(row, col, down);
+                }
+                run.run_tstates(tstates);
+                for _ in 0..tstates {
+                    ticked.tick_tstate();
+                }
+                assert!(
+                    postcard::to_allocvec(&run) == postcard::to_allocvec(&ticked),
+                    "seed {seed}, run {frame}: saved state"
+                );
+                assert_eq!(run.cadence_hc, ticked.cadence_hc);
+                let sound = ticked.take_audio_buffer();
+                assert_eq!(
+                    run.take_audio_buffer(),
+                    sound,
+                    "seed {seed}, run {frame}: sound"
+                );
+                moves += sound.windows(2).filter(|pair| pair[0] != pair[1]).count();
+            }
+        }
+        assert!(moves > 2_000, "too little sound: {moves}");
     }
 
     fn trap_rom() -> Vec<u8> {
