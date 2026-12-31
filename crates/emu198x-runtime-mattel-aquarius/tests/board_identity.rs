@@ -34,6 +34,33 @@ fn original_metadata_of_current(bytes: &[u8]) -> Vec<u8> {
     original
 }
 
+/// `saved` with the picture the original engine painted at the end of the
+/// frame. The firmware is still filling colour RAM when this first frame ends.
+/// A picture drawn as the beam moves keeps the power-on colour wherever the
+/// beam passed first. Check that is the only difference, then take it out.
+fn with_the_original_picture(
+    runtime: &AquariusRuntime,
+    mut saved: Vec<u8>,
+    original: &[u8],
+) -> Vec<u8> {
+    const POWER_ON: u32 = 0xFF80_80FF;
+    const FILLED: u32 = 0xFF00_00FF;
+    let drawn = runtime.machine().expect("machine").framebuffer();
+    let encoded = postcard::to_allocvec(drawn).expect("picture");
+    let at = saved
+        .windows(encoded.len())
+        .position(|bytes| bytes == encoded)
+        .expect("the snapshot holds the picture");
+    let picture = at..at + encoded.len();
+    let painted: Vec<u32> = postcard::from_bytes(&original[picture.clone()]).expect("painted");
+    assert_eq!(drawn.len(), painted.len());
+    for (&drawn, &painted) in drawn.iter().zip(&painted) {
+        assert!(drawn == painted || (drawn, painted) == (POWER_ON, FILLED));
+    }
+    saved[picture.clone()].copy_from_slice(&original[picture]);
+    saved
+}
+
 #[test]
 fn foreign_hardware_under_matching_header_is_rejected_atomically() {
     for (model, foreign) in [
@@ -94,7 +121,10 @@ fn original_ntsc_hardware_bytes_are_unchanged_in_the_v6_envelope() {
     let saved = runtime.snapshot().expect("snapshot");
     let original =
         include_bytes!("../../../test-data/mattel-aquarius/board-split-v4/ntsc-runtime.state");
-    assert_eq!(original_metadata_of_current(&saved).as_slice(), original);
+    assert_eq!(
+        with_the_original_picture(&runtime, original_metadata_of_current(&saved), original),
+        original
+    );
     let mut restored = AquariusRuntime::blank(Model::Aquarius);
     restored.restore(&saved).expect("current v6 snapshot");
     assert_eq!(restored.snapshot().expect("roundtrip"), saved);

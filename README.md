@@ -83,6 +83,7 @@ firmware this project wrote. The tests that need the real ROM are marked
 | Z80 speed | A `NOP` costing four T-states. The test names no source for the figure |
 | 1-bit speaker audio | Synthetic ROM that toggles the speaker latch; no outside source named |
 | Memory map and 32 KiB expansion | Snapshot round trip. The repository's plan for it cites the Aquarius memory map and a [32 KiB add-on wiring page](https://www.vdsteenoven.com/aquarius/16kplus.html) |
+| A write part-way down the picture | Synthetic ROMs, with whole cells left between the beam and the write. No outside source: the exact timing is an assumption |
 | Board state and output, and PAL and NTSC continuation | Fixtures captured from this project's own earlier engine, before the crates were extracted. They catch regressions, not errors against hardware |
 | Snapshots, held controller input, runtime profiles | The crates' own formats and behaviour; no outside source named |
 
@@ -95,12 +96,11 @@ Aquarius.
 Every Emu198x chip shares one issue tracker, in the
 [emulator's repository](https://github.com/emu198x/emu198x/issues?q=is%3Aissue%20is%3Aopen%20label%3Achip%3Amattel-aquarius),
 where this machine's issues carry the `chip:mattel-aquarius` label. This list
-was last checked against it on 10 December 2026.
+was last checked against it on 31 December 2026.
 
-- **The display is painted once, at the end of each frame.** A write to
-  character or colour RAM in mid-frame shows up a frame late, or not at all.
-  The issue calls for sampling memory at the times the hardware fetches it.
-  ([emu198x#311](https://github.com/emu198x/emu198x/issues/311))
+- **The PAL frame may be a line too long.** It has 313 lines, where MAME has
+  312, and which is right is unsettled.
+  ([emu198x#2666](https://github.com/emu198x/emu198x/issues/2666))
 
 ## Uncertainties
 
@@ -113,11 +113,22 @@ These are places where I don't know that the crates are right.
   need to tell the signal's colours from the look of the phosphor.
   ([emu198x#312](https://github.com/emu198x/emu198x/issues/312))
 
+- **When the video hardware reads each cell.** Each cell is drawn as the beam
+  reaches it, so a write to character or colour RAM shows from that point down
+  the picture. I have found no published source for the exact moment inside a
+  cell when the hardware reads its bytes, or for where the picture sits in the
+  frame. The crate reads a cell in the first T-state the beam spends there, and
+  starts the frame at the top left of the picture. Both are assumptions.
+  ([emu198x#3121](https://github.com/emu198x/emu198x/issues/3121))
+
 ## Not modelled
 
 - **Cassette input and CAQ loading.** Port `$FC` reads as a stub, so `CLOAD`
   cannot work. Writes to `$FC` drive the speaker only.
   ([emu198x#313](https://github.com/emu198x/emu198x/issues/313))
+- **Vertical sync.** Port `$FD` always reads `$FF`, so a program cannot wait
+  for the start of a frame.
+  ([emu198x#3121](https://github.com/emu198x/emu198x/issues/3121))
 - **The printer port.** Port `$FE` is a stub.
 - **The expansion port.** IRQ and NMI come only from the expansion port on the
   base machine, and nothing on it is modelled, so nothing raises an interrupt.

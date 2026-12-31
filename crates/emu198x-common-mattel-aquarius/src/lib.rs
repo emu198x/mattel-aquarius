@@ -194,6 +194,10 @@ const DOTS_PER_LINE: u64 = 458;
 /// (<https://github.com/emu198x/emu198x/issues/2666>).
 const NTSC_LINES_PER_FRAME: u64 = 262;
 const PAL_LINES_PER_FRAME: u64 = 313;
+/// Z80 T-states in one scanline: two dots each.
+const TSTATES_PER_LINE: u64 = DOTS_PER_LINE / 2;
+/// Z80 T-states the beam takes to cross one character cell.
+const TSTATES_PER_CELL: u64 = CHAR_WIDTH as u64 / 2;
 /// Z80 T-states per frame = dot clocks per frame ÷ 2.
 const NTSC_TSTATES_PER_FRAME: u64 = DOTS_PER_LINE * NTSC_LINES_PER_FRAME / 2;
 const PAL_TSTATES_PER_FRAME: u64 = DOTS_PER_LINE * PAL_LINES_PER_FRAME / 2;
@@ -378,16 +382,16 @@ impl AquariusState {
         self.char_rom = char_rom;
     }
 
-    /// Run one frame and return T-states consumed.
     /// Complete the current fixed raster, anchored to the master clock.
     pub fn run_native_frame(&mut self) -> (u64, bool) {
         let start = self.cpu_tstates;
         self.run_tstates(self.tstates_per_frame - self.cpu_tstates % self.tstates_per_frame);
-        self.render_display();
         self.frame_count += 1;
         (self.cpu_tstates - start, true)
     }
 
+    /// Run one frame's length from wherever the beam is, and return the
+    /// T-states consumed.
     pub fn run_frame(&mut self) -> u64 {
         // The base Aquarius wires no periodic CPU interrupt. Per MAME
         // `aquarius.cpp`, IRQ0 and NMI are driven only by the expansion port
@@ -398,7 +402,6 @@ impl AquariusState {
         // fell through to BASIC instead of auto-starting.
         self.run_tstates(self.tstates_per_frame);
 
-        self.render_display();
         self.frame_count += 1;
         self.tstates_per_frame
     }
@@ -422,23 +425,29 @@ impl AquariusState {
     ///
     /// Nothing on this board interrupts the CPU or makes it wait, so it can
     /// run from one bus access to the next. The speaker catches up before a
-    /// port write, the only thing that could change what it samples.
+    /// port write and the picture before a write to display RAM, the only
+    /// things that could change what they show.
     fn run_tstates(&mut self, tstates: u64) {
         let mut sampled = 0;
+        let mut drawn = 0;
         let mut half_cycles = 0;
         while half_cycles < 2 * tstates {
             let left = u32::try_from(2 * tstates - half_cycles).unwrap_or(u32::MAX);
             let (ran, request) = self.cpu.run_to_bus(left);
             half_cycles += u64::from(ran);
+            // The T-states that were over when this access began.
+            let over = half_cycles.saturating_sub(1) / 2;
             if request == Some(BusOp::IoWrite) {
-                // The T-states that were over when the write began.
-                let over = (half_cycles - 1) / 2;
                 self.run_audio(over - sampled);
                 sampled = over;
+            } else if request == Some(BusOp::MemWrite) && self.is_display_ram(self.cpu.addr) {
+                self.draw_beam(self.cpu_tstates + drawn, over - drawn);
+                drawn = over;
             }
             self.serve(request);
         }
         self.run_audio(tstates - sampled);
+        self.draw_beam(self.cpu_tstates + drawn, tstates - drawn);
         self.cpu_tstates += tstates;
         self.cadence_hc += 2 * tstates;
     }
@@ -559,6 +568,11 @@ impl AquariusState {
         }
     }
 
+    /// Whether a CPU address reaches character or colour RAM.
+    fn is_display_ram(&self, addr: u16) -> bool {
+        (0x3000..0x3800).contains(&self.physical_address(addr))
+    }
+
     fn mem_read(&self, addr: u16) -> u8 {
         let addr = self.physical_address(addr);
         let raw = match addr {
@@ -675,54 +689,79 @@ impl AquariusState {
         }
     }
 
-    fn render_display(&mut self) {
-        // 40x24 cells of 8x8 pixels, with two cells of border on every side.
-        // The character generator lives in the upper 2 KB of the BASIC ROM.
-        //
-        // Border and display go through the same path because on this machine
-        // they are the same thing: a border cell is screen cell 0, drawn with
-        // cell 0's colour attribute. Painting it separately would be modelling
-        // a border register the Aquarius does not have.
-        let rows = CHAR_ROWS + 2 * BORDER_CELLS;
-        let cols = CHAR_COLS + 2 * BORDER_CELLS;
-        for grid_row in 0..rows {
-            for grid_col in 0..cols {
-                let inside = (BORDER_CELLS..BORDER_CELLS + CHAR_ROWS).contains(&grid_row)
-                    && (BORDER_CELLS..BORDER_CELLS + CHAR_COLS).contains(&grid_col);
-                let screen_off = if inside {
-                    ((grid_row - BORDER_CELLS) * CHAR_COLS + (grid_col - BORDER_CELLS)) as usize
-                } else {
-                    0
-                };
-                let (row, col) = (grid_row, grid_col);
-                let char_code = self.char_ram[screen_off % 1024] as usize;
-                let colour_byte = self.colour_ram[screen_off % 1024];
-                // Aquarius colour byte: high nibble = foreground,
-                // low nibble = background. (The donor's source comment
-                // claimed the opposite; the BIOS writes confirm fg is
-                // the high nibble.)
-                let fg = PALETTE[((colour_byte >> 4) & 0x0F) as usize];
-                let bg = PALETTE[(colour_byte & 0x0F) as usize];
-                // Glyphs come from the dedicated 2 KB character ROM (one 8-byte
-                // bitmap per code). When it hasn't been supplied, fall back to
-                // the system ROM's upper 2 KB — wrong (that region is code), but
-                // it keeps headless tests rendering *something* without the ROM.
-                let (glyph, base) = if self.char_rom.len() >= 2048 {
-                    (self.char_rom.as_slice(), char_code * 8)
-                } else {
-                    (self.rom.as_slice(), CHAR_ROM_OFFSET + char_code * 8)
-                };
-                for py in 0..CHAR_HEIGHT {
-                    let pattern = glyph.get(base + py as usize).copied().unwrap_or(0);
-                    let fb_y = row * CHAR_HEIGHT + py;
-                    let fb_row_start = (fb_y * FB_WIDTH) as usize;
-                    for px in 0..CHAR_WIDTH {
-                        let fb_x = (col * CHAR_WIDTH + px) as usize;
-                        let pixel = if pattern & (0x80 >> px) != 0 { fg } else { bg };
-                        self.framebuffer[fb_row_start + fb_x] = pixel;
-                    }
-                }
+    /// Draw what the beam reaches in the `tstates` T-states from `start`,
+    /// counted since power-on, from display RAM as it stands.
+    ///
+    /// Each cell's eight dots on a line are drawn in the first of the four
+    /// T-states the beam spends there, after that T-state's CPU access.
+    ///
+    /// Two things here are assumptions. I have found no published timing or
+    /// measurement of when the hardware reads character RAM, colour RAM and
+    /// the character ROM for a cell, so a write that lands within a few
+    /// T-states of the beam may show one line early or late. Nor have I found
+    /// where the picture sits in the frame: this one starts at the
+    /// framebuffer's top left corner.
+    /// <https://github.com/emu198x/emu198x/issues/3121>
+    fn draw_beam(&mut self, start: u64, tstates: u64) {
+        let lines = u64::from(FB_HEIGHT);
+        let cells = u64::from(CHAR_COLS + 2 * BORDER_CELLS);
+        let end = start + tstates;
+        let mut now = start;
+        while now < end {
+            let in_frame = now % self.tstates_per_frame;
+            let (line, in_line) = (in_frame / TSTATES_PER_LINE, in_frame % TSTATES_PER_LINE);
+            if line >= lines {
+                now += self.tstates_per_frame - in_frame;
+                continue;
             }
+            let line_start = now - in_line;
+            let first = in_line.div_ceil(TSTATES_PER_CELL);
+            let last = (end - line_start).div_ceil(TSTATES_PER_CELL).min(cells);
+            for cell in first..last {
+                self.draw_cell_line(cell as u32, line as u32);
+            }
+            now = line_start + TSTATES_PER_LINE;
+        }
+    }
+
+    /// Draw one eight-dot line of the cell in column `grid_col` of the scanned
+    /// grid, border included.
+    ///
+    /// Border and display go through the same path because on this machine
+    /// they are the same thing: a border cell is screen cell 0, drawn with
+    /// cell 0's colour attribute. Painting it separately would be modelling a
+    /// border register the Aquarius does not have.
+    fn draw_cell_line(&mut self, grid_col: u32, line: u32) {
+        let grid_row = line / CHAR_HEIGHT;
+        let inside = (BORDER_CELLS..BORDER_CELLS + CHAR_ROWS).contains(&grid_row)
+            && (BORDER_CELLS..BORDER_CELLS + CHAR_COLS).contains(&grid_col);
+        let screen_off = if inside {
+            ((grid_row - BORDER_CELLS) * CHAR_COLS + (grid_col - BORDER_CELLS)) as usize
+        } else {
+            0
+        };
+        let char_code = usize::from(self.char_ram[screen_off]);
+        let colour_byte = self.colour_ram[screen_off];
+        // Aquarius colour byte: high nibble = foreground, low nibble =
+        // background. (The donor's source comment claimed the opposite; the
+        // BIOS writes confirm fg is the high nibble.)
+        let fg = PALETTE[usize::from(colour_byte >> 4)];
+        let bg = PALETTE[usize::from(colour_byte & 0x0F)];
+        // Glyphs come from the dedicated 2 KB character ROM (one 8-byte bitmap
+        // per code). When it hasn't been supplied, fall back to the system
+        // ROM's upper 2 KB — wrong (that region is code), but it keeps
+        // headless tests rendering *something* without the ROM.
+        let (glyph, base) = if self.char_rom.len() >= 2048 {
+            (&self.char_rom, char_code * 8)
+        } else {
+            (&self.rom, CHAR_ROM_OFFSET + char_code * 8)
+        };
+        let at = base + (line % CHAR_HEIGHT) as usize;
+        let pattern = glyph.get(at).copied().unwrap_or(0);
+        let start = (line * FB_WIDTH + grid_col * CHAR_WIDTH) as usize;
+        let dots = &mut self.framebuffer[start..start + CHAR_WIDTH as usize];
+        for (px, dot) in dots.iter_mut().enumerate() {
+            *dot = if pattern & (0x80 >> px) != 0 { fg } else { bg };
         }
     }
 
@@ -876,6 +915,7 @@ impl Z80Machine for AquariusState {
     }
 
     fn tick_chips(&mut self) {
+        self.draw_beam(self.cpu_tstates, 1);
         self.cpu_tstates += 1;
         self.tick_audio();
     }
