@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.49.2](https://github.com/emu198x/mattel-aquarius/compare/emu198x-machine-mattel-aquarius-pal-v0.49.1...emu198x-machine-mattel-aquarius-pal-v0.49.2) - 2026-12-31
+
+### Fixed
+
+- draw each character as the beam reaches it
+
 ## [0.49.1](https://github.com/emu198x/mattel-aquarius/compare/emu198x-machine-mattel-aquarius-pal-v0.49.0...emu198x-machine-mattel-aquarius-pal-v0.49.1) - 2026-12-30
 
 ### Dependencies
