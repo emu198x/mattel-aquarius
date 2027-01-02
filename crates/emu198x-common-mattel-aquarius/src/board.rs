@@ -129,6 +129,14 @@ impl<B: AquariusBoard> AquariusCore<B> {
         self.state.speaker_bit()
     }
     /// Delegate to the original common engine.
+    pub fn cassette(&self) -> &Cassette {
+        self.state.cassette()
+    }
+    /// Delegate to the original common engine.
+    pub fn cassette_mut(&mut self) -> &mut Cassette {
+        self.state.cassette_mut()
+    }
+    /// Delegate to the original common engine.
     pub fn start_ay_write_watch(&mut self) -> u32 {
         self.state.start_ay_write_watch()
     }
