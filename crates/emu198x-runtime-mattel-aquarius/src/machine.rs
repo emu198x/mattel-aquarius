@@ -1,6 +1,8 @@
 //! Closed dispatch over fixed regional Aquarius boards.
 use crate::Model;
-use emu198x_common_mattel_aquarius::{AquariusRegion, AquariusState, AyWriteRecord, IoEvent};
+use emu198x_common_mattel_aquarius::{
+    AquariusRegion, AquariusState, AyWriteRecord, Cassette, IoEvent,
+};
 use emu198x_zilog_z80::Z80;
 /// Concrete board held by the family runtime.
 pub enum Aquarius {
@@ -134,6 +136,14 @@ impl Aquarius {
     /// Delegate to the selected fixed owner.
     pub fn speaker_bit(&self) -> bool {
         dispatch!(self,m=>m.speaker_bit())
+    }
+    /// Delegate to the selected fixed owner.
+    pub fn cassette(&self) -> &Cassette {
+        dispatch!(self,m=>m.cassette())
+    }
+    /// Delegate to the selected fixed owner.
+    pub fn cassette_mut(&mut self) -> &mut Cassette {
+        dispatch!(self,m=>m.cassette_mut())
     }
     /// Delegate to the selected fixed owner.
     pub fn start_ay_write_watch(&mut self) -> u32 {

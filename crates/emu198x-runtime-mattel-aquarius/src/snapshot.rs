@@ -5,10 +5,14 @@
 //! rather than the old bootstrap envelope that cold-booted from BIOS + cart.
 //! Mirrors the Game Boy / Jupiter Ace shape: a borrowing envelope for encode,
 //! an owning envelope for decode.
+//!
+//! A tape in the recorder follows the envelope, with its position. With no tape
+//! there is nothing there, so a snapshot from before there was a recorder still
+//! loads, and the version has not changed.
 
 use crate::input::ControllerCache;
 use crate::machine::Aquarius;
-use emu198x_common_mattel_aquarius::AquariusState;
+use emu198x_common_mattel_aquarius::{AquariusState, Cassette};
 use emu198x_shell::{MachineCore, MachineError, MachineTime};
 use serde::{Deserialize, Serialize};
 
@@ -57,16 +61,29 @@ pub(crate) fn encode(runtime: &AquariusRuntime) -> Result<Vec<u8>, MachineError>
         machine: runtime.machine(),
         controller_cache: runtime.controller_state(),
     };
-    postcard::to_allocvec(&snapshot).map_err(|reason| MachineError::InvalidSnapshot {
+    let failed = |reason| MachineError::InvalidSnapshot {
         reason: format!("encode failed: {reason}"),
-    })
+    };
+    let mut bytes = postcard::to_allocvec(&snapshot).map_err(failed)?;
+    if runtime.cassette().has_tape() {
+        bytes.extend(postcard::to_allocvec(runtime.cassette()).map_err(failed)?);
+    }
+    Ok(bytes)
 }
 
 pub(crate) fn decode(runtime: &mut AquariusRuntime, bytes: &[u8]) -> Result<(), MachineError> {
     let (version, _) = postcard::take_from_bytes::<u16>(bytes).map_err(decode_error)?;
-    let snapshot: AquariusRuntimeSnapshot = match version {
-        SNAPSHOT_VERSION => postcard::from_bytes(bytes).map_err(decode_error)?,
-        LEGACY_VERSION => decode_v5(bytes)?,
+    let (snapshot, cassette): (AquariusRuntimeSnapshot, _) = match version {
+        SNAPSHOT_VERSION => {
+            let (snapshot, tape) = postcard::take_from_bytes(bytes).map_err(decode_error)?;
+            let cassette = if tape.is_empty() {
+                Cassette::default()
+            } else {
+                postcard::from_bytes(tape).map_err(decode_error)?
+            };
+            (snapshot, cassette)
+        }
+        LEGACY_VERSION => (decode_v5(bytes)?, Cassette::default()),
         _ => {
             return Err(MachineError::InvalidSnapshot {
                 reason: format!(
@@ -95,6 +112,7 @@ pub(crate) fn decode(runtime: &mut AquariusRuntime, bytes: &[u8]) -> Result<(), 
     }
     runtime.set_time(MachineTime::new(snapshot.time));
     runtime.set_machine(machine);
+    *runtime.cassette_mut() = cassette;
     runtime.set_controller_state(snapshot.controller_cache);
     Ok(())
 }

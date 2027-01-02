@@ -21,14 +21,14 @@ This is a whole machine, not a chip. The crates split it like this:
 
 - **`emu198x-common-mattel-aquarius`** holds the wiring both boards share: a
   Z80A at 3.579545 MHz, the memory map, the character display, the keyboard,
-  the 1-bit speaker, the software-lock latch on port `$FF`, and the Mini
-  Expander's AY-3-8910, which carries the hand controllers.
+  the 1-bit speaker, the cassette recorder, the software-lock latch on port
+  `$FF`, and the Mini Expander's AY-3-8910, which carries the hand controllers.
 - **`emu198x-machine-mattel-aquarius`** and
   **`emu198x-machine-mattel-aquarius-pal`** each fix one board over that
   wiring: the NTSC board and the PAL board.
 - **`emu198x-runtime-mattel-aquarius`** wraps either board for a host. It
-  holds the machine profiles, keyboard and controller input, audio, and
-  snapshots.
+  holds the machine profiles, keyboard and controller input, `.caq` tapes,
+  audio, and snapshots.
 
 The machine has an 8 KB BASIC ROM, a separate 2 KB character ROM, 1 KB of
 character RAM, 1 KB of colour RAM and 2 KB of spare RAM. Expansion RAM goes up
@@ -46,6 +46,24 @@ The NTSC board is the US Mattel machine and the PAL board is the European
 Radofin one. They differ in frame timing and video region, and the source goes
 no further than that. It does not distinguish later revisions of either board,
 and I have not checked whether any revision behaves differently.
+
+## Cassettes
+
+The runtime takes `.caq` images in the `tape-1` slot. The ROM loads and saves
+them itself, through port `$FC` and at a real recorder's speed. Nothing is
+skipped, so a 26 KB game takes about eight minutes.
+
+The Aquarius cannot start or stop the recorder, so a tape goes in stopped and
+moves only after a `Start` command. Type `CLOAD`, press RETURN at the prompt,
+then start the tape. If you start it first, the recording runs past unread.
+`Stop` holds the tape where it is, and `Start` at the end plays it again from
+the beginning. A reset rewinds it.
+
+For `CSAVE`, put in a writable tape with nothing on it. RECORD is then already
+pressed. `export_media("tape-1", "caq")` returns everything saved since.
+
+A file can hold several recordings. They play five seconds apart, which is a
+length I chose so that there is time to press STOP.
 
 ## Using it
 
@@ -85,11 +103,17 @@ firmware this project wrote. The tests that need the real ROM are marked
 | Memory map and 32 KiB expansion | Snapshot round trip. The repository's plan for it cites the Aquarius memory map and a [32 KiB add-on wiring page](https://www.vdsteenoven.com/aquarius/16kplus.html) |
 | A write part-way down the picture | Synthetic ROMs, with whole cells left between the beam and the write. No outside source: the exact timing is an assumption |
 | Board state and output, and PAL and NTSC continuation | Fixtures captured from this project's own earlier engine, before the crates were extracted. They catch regressions, not errors against hardware |
+| Cassette signal | The BASIC ROM's own routines, whose timing the tests copy. With the real ROM, run locally and ignored by default, a program it saved loads and runs again on both boards, and an array on the NTSC one. MAME 0.289's `.caq` reader starts each bit high, as this does. No recording of a real cassette |
 | Snapshots, held controller input, runtime profiles | The crates' own formats and behaviour; no outside source named |
 
 Where tests follow MAME, MAME is an implementation, not a measurement of
 hardware. No test here compares the crates with a recording from a real
 Aquarius.
+
+I have also loaded four homebrew games from 2023 by hand, and each
+reached its title or first screen:
+*Infernal City*, *La Ville infernale*, *Bombyx* and *S&Bert*. The first two are a
+BASIC loader and an array of machine code.
 
 ## Known accuracy bugs
 
@@ -121,11 +145,11 @@ These are places where I don't know that the crates are right.
   starts the frame at the top left of the picture. Both are assumptions.
   ([emu198x#3121](https://github.com/emu198x/emu198x/issues/3121))
 
+- **Port `$FC` with no signal.** Bit 0 reads 1 when no tape is playing, and the
+  other bits always read 1. I have found no source for either.
+
 ## Not modelled
 
-- **Cassette input and CAQ loading.** Port `$FC` reads as a stub, so `CLOAD`
-  cannot work. Writes to `$FC` drive the speaker only.
-  ([emu198x#313](https://github.com/emu198x/emu198x/issues/313))
 - **Vertical sync.** Port `$FD` always reads `$FF`, so a program cannot wait
   for the start of a frame.
   ([emu198x#3121](https://github.com/emu198x/emu198x/issues/3121))
