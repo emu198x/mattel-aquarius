@@ -47,7 +47,7 @@
 //! | `$F6` | r/w   | Mini Expander AY-3-8910 data (controllers on R14/R15)|
 //! | `$F7` | write | Mini Expander AY-3-8910 register select              |
 //! | `$FC` | write | Cassette out + 1-bit speaker on bit 0 (common pin)  |
-//! | `$FC` | read  | Cassette in (stub)                                  |
+//! | `$FC` | read  | Cassette in on bit 0                                |
 //! | `$FE` | r/w   | Printer status (read) / data (write) — stub         |
 //! | `$FF` | read  | Keyboard column read; rows selected by addr A8-A15  |
 //! | `$FF` | write | Software-lock (scrambler) latch                     |
@@ -324,6 +324,10 @@ pub struct AquariusState {
     ay_watch: Option<AyWriteWatch>,
     // Keep last in the Postcard representation for v5 snapshot migration.
     banks_swapped: bool,
+    /// The cassette recorder. Saved separately by the host, so that states from
+    /// before there was one still load.
+    #[serde(skip)]
+    cassette: Cassette,
 }
 
 impl AquariusState {
@@ -366,6 +370,7 @@ impl AquariusState {
             ctrl_input: [0xFF; 2],
             ay_watch: None,
             banks_swapped: false,
+            cassette: Cassette::default(),
         }
     }
 
@@ -444,7 +449,7 @@ impl AquariusState {
                 self.draw_beam(self.cpu_tstates + drawn, over - drawn);
                 drawn = over;
             }
-            self.serve(request);
+            self.serve(request, self.cpu_tstates + over);
         }
         self.run_audio(tstates - sampled);
         self.draw_beam(self.cpu_tstates + drawn, tstates - drawn);
@@ -511,11 +516,12 @@ impl AquariusState {
 
     fn handle_bus(&mut self) {
         let request = self.cpu.bus_request();
-        self.serve(request);
+        self.serve(request, self.cpu_tstates);
     }
 
-    /// Answer a request the CPU has just put on the bus.
-    fn serve(&mut self, request: Option<BusOp>) {
+    /// Answer a request the CPU has just put on the bus, `now` T-states after
+    /// power-on.
+    fn serve(&mut self, request: Option<BusOp>, now: u64) {
         match request {
             Some(BusOp::MemRead) => {
                 self.cpu.data_in = self.mem_read(self.cpu.addr);
@@ -526,7 +532,12 @@ impl AquariusState {
             Some(BusOp::IoRead) => {
                 let io_port = (self.cpu.addr & 0xFF) as u8;
                 let io_pc = self.cpu.regs.pc;
-                let io_val = self.io_read(self.cpu.addr);
+                let mut io_val = self.io_read(self.cpu.addr);
+                // Only bit 0 is wired to the cassette. The rest stay as an
+                // undriven bus reads here.
+                if io_port == 0xFC && !self.cassette.level(now) {
+                    io_val &= 0xFE;
+                }
                 self.cpu.data_in = io_val;
                 if let Some(trace) = &mut self.io_trace {
                     trace.push(IoEvent {
@@ -547,6 +558,9 @@ impl AquariusState {
                     });
                 }
                 self.io_write(self.cpu.addr, self.cpu.data);
+                if self.cpu.addr as u8 == 0xFC {
+                    self.cassette.write(now, self.speaker_bit);
+                }
             }
             Some(BusOp::IntAck) => {
                 // Aquarius BASIC sets IM 1; no interrupt source is wired
@@ -680,7 +694,7 @@ impl AquariusState {
             0xF7 => self.psg.select_register(value),
             // Sound and cassette share one physical pin, so a write here is
             // both: the level the tape sees is the level the speaker hears.
-            // Only the speaker side is modelled; cassette output is a stub.
+            // `serve` passes it to the tape, with its time.
             0xFC => self.speaker_bit = value & 0x01 != 0,
             0xFD => self.banks_swapped = value & 1 != 0,
             0xFE => {} // Printer data stub.
@@ -864,6 +878,18 @@ impl AquariusState {
     #[must_use]
     pub fn speaker_bit(&self) -> bool {
         self.speaker_bit
+    }
+
+    /// The cassette recorder. Its times are those of
+    /// [`cpu_tstates`](Self::cpu_tstates).
+    #[must_use]
+    pub fn cassette(&self) -> &Cassette {
+        &self.cassette
+    }
+
+    /// The cassette recorder, to change its tape or press its keys.
+    pub fn cassette_mut(&mut self) -> &mut Cassette {
+        &mut self.cassette
     }
 
     /// Start (or restart) capturing PSG register writes for `watch_ay_*`.
@@ -1456,4 +1482,6 @@ impl AquariusState {
     }
 }
 mod board;
+mod cassette;
 pub use board::{AquariusBoard, AquariusCore};
+pub use cassette::Cassette;
