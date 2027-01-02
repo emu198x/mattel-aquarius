@@ -240,6 +240,7 @@ dependencies = [
  "emu198x-machine-mattel-aquarius-pal",
  "emu198x-shell",
  "emu198x-zilog-z80",
+ "format198x-mattel-aquarius-caq",
  "postcard",
  "serde",
  "serde_json",
@@ -309,6 +310,12 @@ name = "fnv"
 version = "1.0.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1"
+
+[[package]]
+name = "format198x-mattel-aquarius-caq"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8e2e4282bbde522d3f9b9c53fab3d5d5979eb33a58e387cffd0dfa4fbfe1ff61"
 
 [[package]]
 name = "futures-core"
