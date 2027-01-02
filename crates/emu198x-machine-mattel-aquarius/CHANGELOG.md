@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.49.3](https://github.com/emu198x/mattel-aquarius/compare/emu198x-machine-mattel-aquarius-v0.49.2...emu198x-machine-mattel-aquarius-v0.49.3) - 2027-01-02
+
+### Added
+
+- load and save Aquarius .caq tapes
+
 ## [0.49.2](https://github.com/emu198x/mattel-aquarius/compare/emu198x-machine-mattel-aquarius-v0.49.1...emu198x-machine-mattel-aquarius-v0.49.2) - 2026-12-31
 
 ### Fixed
