@@ -16,6 +16,7 @@ repository = "https://github.com/emu198x/mattel-aquarius"
 
 [workspace.dependencies]
 emu198x-shell = "0.45.0"
+format198x-mattel-aquarius-caq = "0.1.0"
 postcard = { version = "1.1", default-features = false, features = ["alloc"] }
 serde = { version = "1", features = ["derive"] }
 serde-big-array = "0.5"

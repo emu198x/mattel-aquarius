@@ -82,6 +82,9 @@ impl Model {
     }
 }
 
+/// The cassette recorder's media slot.
+pub const TAPE_SLOT: &str = "tape-1";
+
 pub const BIOS_FIRMWARE_ID: &str = "mattel-aquarius-rom";
 /// Firmware id for the separate 2 KB character-generator ROM.
 pub const CHAR_FIRMWARE_ID: &str = "mattel-aquarius-char-rom";
@@ -114,18 +117,30 @@ pub fn profile_for(model: Model) -> MachineProfile {
                 false,
             ),
         ],
-        media_slots: vec![MediaSlot::new(
-            "cartridge-1",
-            "Cartridge Slot",
-            MediaKind::Cartridge,
-            false,
-            WritebackPolicy::InMemoryOnly,
-        )],
+        media_slots: vec![
+            MediaSlot::new(
+                "cartridge-1",
+                "Cartridge Slot",
+                MediaKind::Cartridge,
+                false,
+                WritebackPolicy::InMemoryOnly,
+            ),
+            MediaSlot::new(
+                TAPE_SLOT,
+                "Cassette (.caq)",
+                MediaKind::Tape,
+                false,
+                WritebackPolicy::InMemoryOnly,
+            ),
+        ],
         capabilities: CapabilitySet::with_all([
             known_capability(emu198x_shell::capability::ids::AUDIO_OUTPUT),
             known_capability("keyboard-input"),
             known_capability("ay-audio"),
             known_capability("scripted-input"),
+            known_capability("tape-input"),
+            known_capability("tape-transport-control"),
+            known_capability(emu198x_shell::capability::ids::MEDIA_EXPORT),
         ]),
     }
 }

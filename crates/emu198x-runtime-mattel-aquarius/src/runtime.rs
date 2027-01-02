@@ -10,14 +10,16 @@
 use crate::machine::Aquarius;
 use emu198x_shell::{
     AudioPacket, CapabilitySet, ControlCommand, FirmwareSet, FramePacket, HostIo, MachineCore,
-    MachineError, MachineProfile, MachineTime, MediaKind, MediaSet, PixelFormat, ResetKind,
-    RunResult, StopReason,
+    MachineError, MachineProfile, MachineTime, MediaKind, MediaSet, MediaTransportAction,
+    PixelFormat, ResetKind, RunResult, StopReason,
 };
 
 use crate::input::apply_input_event;
-use crate::profiles::{BIOS_FIRMWARE_ID, CHAR_FIRMWARE_ID, Model, profile_for};
+use crate::profiles::{BIOS_FIRMWARE_ID, CHAR_FIRMWARE_ID, Model, TAPE_SLOT, profile_for};
 use crate::snapshot;
+use emu198x_common_mattel_aquarius::Cassette;
 use emu198x_shell::display::Display;
+use format198x_mattel_aquarius_caq::{TAIL_LENGTH, read_caq, write_caq};
 
 const BIOS_SIZE: usize = 8 * 1024;
 const AUDIO_SAMPLE_RATE: u32 = 48_000;
@@ -72,6 +74,8 @@ pub struct AquariusRuntime {
     char_rom_bytes: Option<Vec<u8>>,
     cart_bytes: Option<Vec<u8>>,
     expansion_kb: usize,
+    /// The recorder, only while there is no machine to hold it.
+    cassette: Cassette,
     time: MachineTime,
     rgba_framebuffer: Vec<u8>,
     rgba_width: u32,
@@ -90,6 +94,7 @@ impl AquariusRuntime {
             char_rom_bytes: None,
             cart_bytes: None,
             expansion_kb: 0,
+            cassette: Cassette::default(),
             time: MachineTime::default(),
             rgba_framebuffer: Vec::new(),
             rgba_width: 0,
@@ -184,6 +189,68 @@ impl AquariusRuntime {
         }
     }
 
+    /// The cassette recorder, which keeps its tape when the ROMs change.
+    #[must_use]
+    pub fn cassette(&self) -> &Cassette {
+        self.machine
+            .as_ref()
+            .map_or(&self.cassette, Aquarius::cassette)
+    }
+
+    pub(crate) fn cassette_mut(&mut self) -> &mut Cassette {
+        self.machine
+            .as_mut()
+            .map_or(&mut self.cassette, Aquarius::cassette_mut)
+    }
+
+    /// The machine's clock, which the recorder also uses.
+    pub(crate) fn cpu_tstates(&self) -> u64 {
+        self.machine.as_ref().map_or(0, Aquarius::cpu_tstates)
+    }
+
+    /// Put a `.caq` tape in the recorder, rewound and stopped.
+    ///
+    /// # Errors
+    ///
+    /// Returns why the image can't be read.
+    pub fn insert_tape(&mut self, image: &[u8]) -> Result<(), String> {
+        let recordings = read_caq(image).map_err(|error| error.to_string())?;
+        // Each is played with the leaders and the tail the ROM would write.
+        let recordings = recordings
+            .into_iter()
+            .map(|recording| write_caq(&[recording]))
+            .collect::<Result<_, _>>()
+            .map_err(|error| error.to_string())?;
+        self.cassette_mut().insert(recordings);
+        Ok(())
+    }
+
+    /// Put a blank tape in the recorder, with RECORD pressed.
+    pub fn insert_blank_tape(&mut self) {
+        self.cassette_mut().insert_blank();
+    }
+
+    /// What the machine has saved on a blank tape, as a `.caq` image. The tape
+    /// is left as it was.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the tape isn't blank, a save is still being written,
+    /// or nothing on the tape is a whole program or array.
+    pub fn recorded_tape(&self) -> Result<Vec<u8>, String> {
+        let saves = self.cassette().saved().ok_or("there is no blank tape")?;
+        if self.cassette().is_saving(self.cpu_tstates()) {
+            return Err("the Aquarius is still saving".to_owned());
+        }
+        // A save that was interrupted lacks the ROM's closing zeros.
+        let whole = |save: &&[u8]| save.ends_with(&[0; TAIL_LENGTH]) && read_caq(save).is_ok();
+        let image: Vec<u8> = saves.into_iter().filter(whole).flatten().copied().collect();
+        if image.is_empty() {
+            return Err("nothing has been saved on the tape".to_owned());
+        }
+        Ok(image)
+    }
+
     #[must_use]
     pub fn machine(&self) -> Option<&Aquarius> {
         self.machine.as_ref()
@@ -246,8 +313,11 @@ impl AquariusRuntime {
     }
 
     fn rebuild_machine(&mut self) {
+        let mut cassette = core::mem::take(self.cassette_mut());
+        cassette.restart();
         let Some(bios) = self.bios_bytes.clone() else {
             self.machine = None;
+            self.cassette = cassette;
             return;
         };
         let mut machine = Aquarius::new(bios, self.expansion_kb, self.model);
@@ -257,6 +327,7 @@ impl AquariusRuntime {
         if let Some(rom) = self.cart_bytes.clone() {
             machine.insert_cart(rom);
         }
+        *machine.cassette_mut() = cassette;
         let width = machine.framebuffer_width();
         let height = machine.framebuffer_height();
         self.rgba_width = width;
@@ -416,7 +487,18 @@ impl MachineCore for AquariusRuntime {
                 ("cartridge-1", MediaKind::Cartridge) => {
                     self.insert_cartridge(image.bytes.to_vec());
                 }
-                (slot, MediaKind::Cartridge) => {
+                // A writable tape with nothing on it is one to save on.
+                (TAPE_SLOT, MediaKind::Tape) if image.writable && image.bytes.is_empty() => {
+                    self.insert_blank_tape();
+                }
+                (TAPE_SLOT, MediaKind::Tape) => {
+                    self.insert_tape(image.bytes)
+                        .map_err(|reason| MachineError::InvalidMedia {
+                            slot: TAPE_SLOT.to_owned(),
+                            reason,
+                        })?;
+                }
+                (slot, MediaKind::Cartridge | MediaKind::Tape) => {
                     return Err(MachineError::UnknownMediaSlot {
                         slot: slot.to_owned(),
                     });
@@ -449,10 +531,61 @@ impl MachineCore for AquariusRuntime {
         snapshot::decode(self, bytes)
     }
 
+    fn eject_media(&mut self, slot: &str) -> Result<(), MachineError> {
+        match slot {
+            TAPE_SLOT => {
+                self.cassette_mut().eject();
+                Ok(())
+            }
+            "cartridge-1" => Err(MachineError::UnsupportedOperation {
+                operation: "eject_media",
+            }),
+            _ => Err(MachineError::UnknownMediaSlot {
+                slot: slot.to_owned(),
+            }),
+        }
+    }
+
+    fn export_media(&self, slot: &str, format: &str) -> Result<Vec<u8>, MachineError> {
+        if slot != TAPE_SLOT {
+            return Err(MachineError::UnknownMediaSlot {
+                slot: slot.to_owned(),
+            });
+        }
+        if format != "caq" {
+            return Err(MachineError::UnsupportedOperation {
+                operation: "export_media: the Aquarius's tape exports as `caq`",
+            });
+        }
+        self.recorded_tape()
+            .map_err(|reason| MachineError::InvalidMedia {
+                slot: slot.to_owned(),
+                reason,
+            })
+    }
+
+    /// The recorder's PLAY and STOP keys. The machine has no control over the
+    /// tape, so it moves as soon as PLAY is pressed. With a blank tape, Start
+    /// presses RECORD too.
     fn command(&mut self, command: &ControlCommand) -> Result<(), MachineError> {
-        Err(MachineError::UnsupportedOperation {
+        let unsupported = MachineError::UnsupportedOperation {
             operation: command.operation_name(),
-        })
+        };
+        let ControlCommand::MediaTransport(transport) = command else {
+            return Err(unsupported);
+        };
+        if transport.slot != TAPE_SLOT {
+            return Err(MachineError::UnknownMediaSlot {
+                slot: transport.slot.to_string(),
+            });
+        }
+        let now = self.cpu_tstates();
+        match transport.action {
+            MediaTransportAction::Start => self.cassette_mut().play(now),
+            MediaTransportAction::Stop => self.cassette_mut().stop(now),
+            _ => return Err(unsupported),
+        }
+        Ok(())
     }
 
     /// Two dots per T-state — the core's own frame arithmetic divides its dot

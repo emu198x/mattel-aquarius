@@ -14,6 +14,10 @@ pub(crate) const AQUARIUS_QUERY_PATHS: &[&str] = &[
     "expansion.kb",
     "machine.frame_count",
     "speaker.bit",
+    "tape.loaded",
+    "tape.playing",
+    "tape.progress",
+    "tape.recording",
 ];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -46,6 +50,11 @@ impl SessionQueryProvider<AquariusRuntime> for AquariusSessionQueryProvider {
             "cpu.pc" => json!(loaded(machine, path)?.cpu().regs.pc),
             "cpu.tstates" => json!(loaded(machine, path)?.cpu_tstates()),
             "speaker.bit" => json!(loaded(machine, path)?.speaker_bit()),
+            // The cassette recorder, under the names other machines use.
+            "tape.loaded" => json!(machine.cassette().has_tape()),
+            "tape.playing" => json!(machine.cassette().is_playing(machine.cpu_tstates())),
+            "tape.progress" => json!(machine.cassette().progress(machine.cpu_tstates())),
+            "tape.recording" => json!(machine.cassette().is_recording()),
             _ => return Ok(None),
         };
         Ok(Some(QueryResult {
